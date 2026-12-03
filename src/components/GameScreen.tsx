@@ -44,6 +44,7 @@ export function GameScreen({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [activeSuggestion, setActiveSuggestion] = useState(-1)
   const inputRef = useRef<HTMLInputElement>(null)
+  const awaitingSecondEnter = useRef(false)
   const isReview = game.phase === 'review'
   const practiceFilter = game.settings.mode === 'practice' ? game.settings.practiceFilter : undefined
   const clues = generateClues(player, game.round.clueSeed, practiceFilter, locale)
@@ -59,13 +60,14 @@ export function GameScreen({
   }, [game.round.clueLevel, game.round.incorrectGuesses.length, game.round.playerId, isReview])
 
   useEffect(() => {
+    awaitingSecondEnter.current = false
     setGuess('')
     setSuggestionsOpen(false)
     setActiveSuggestion(-1)
   }, [game.round.playerId])
 
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault()
+  function submitGuess() {
+    awaitingSecondEnter.current = false
     setSuggestionsOpen(false)
     setActiveSuggestion(-1)
     onSubmit(guess)
@@ -77,6 +79,7 @@ export function GameScreen({
   }
 
   function selectSuggestion(selectedPlayer: SearchPlayer) {
+    awaitingSecondEnter.current = false
     setGuess(selectedPlayer.displayName)
     setSuggestionsOpen(false)
     setActiveSuggestion(-1)
@@ -85,6 +88,7 @@ export function GameScreen({
 
   function handleGuessKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Escape') {
+      awaitingSecondEnter.current = false
       setSuggestionsOpen(false)
       setActiveSuggestion(-1)
       return
@@ -92,6 +96,7 @@ export function GameScreen({
 
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && suggestions.length > 0) {
       event.preventDefault()
+      awaitingSecondEnter.current = false
       setSuggestionsOpen(true)
       setActiveSuggestion((current) => {
         if (event.key === 'ArrowDown') return current >= suggestions.length - 1 ? 0 : current + 1
@@ -100,10 +105,17 @@ export function GameScreen({
       return
     }
 
-    if (event.key === 'Enter' && showSuggestions && activeSuggestion >= 0) {
-      event.preventDefault()
-      selectSuggestion(suggestions[activeSuggestion])
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    if (event.repeat) return
+
+    if (awaitingSecondEnter.current) {
+      submitGuess()
+      return
     }
+
+    if (showSuggestions) selectSuggestion(suggestions[activeSuggestion] ?? suggestions[0])
+    awaitingSecondEnter.current = true
   }
 
   const averageEndless = game.results.length ? Math.round(game.totalScore / game.results.length) : 0
@@ -251,7 +263,7 @@ export function GameScreen({
               <div className="answer-zone__header">
                 <span className="eyebrow">{t('Guess now, next clue or give up')}</span>
               </div>
-              <form onSubmit={handleSubmit}>
+              <form onSubmit={(event) => event.preventDefault()}>
                 <label htmlFor="player-guess">{t('Player name')}</label>
                 <div className="guess-row">
                   <div className="player-autocomplete">
@@ -260,12 +272,16 @@ export function GameScreen({
                       ref={inputRef}
                       value={guess}
                       onChange={(event) => {
+                        awaitingSecondEnter.current = false
                         setGuess(event.target.value)
                         setSuggestionsOpen(true)
                         setActiveSuggestion(-1)
                       }}
                       onFocus={() => setSuggestionsOpen(true)}
-                      onBlur={() => setSuggestionsOpen(false)}
+                      onBlur={() => {
+                        awaitingSecondEnter.current = false
+                        setSuggestionsOpen(false)
+                      }}
                       onKeyDown={handleGuessKeyDown}
                       placeholder={t('Player name')}
                       autoComplete="off"
@@ -304,7 +320,7 @@ export function GameScreen({
                       </ul>
                     )}
                   </div>
-                  <button className="primary-button" type="submit">{t('Submit')}</button>
+                  <button className="primary-button" type="button" onClick={submitGuess}>{t('Submit')}</button>
                 </div>
               </form>
               {game.round.statusMessage && <p className="status-message" role="status" aria-live="polite">{feedback(game.round.statusMessage)}</p>}

@@ -481,7 +481,9 @@ test('keeps secondary formats collapsed and plays the shared lineup daily with b
 
   await input.fill('Kak')
   await expect(page.getByRole('option', { name: /Kaká/i })).toBeVisible()
-  await input.fill('Kaká')
+  await input.press('Enter')
+  await expect(input).toHaveValue('Kaká')
+  await expect(page.getByTestId('lineup-answer-reveal')).toHaveCount(0)
   await page.getByRole('button', { name: 'Submit' }).click()
   await expect(page.getByRole('heading', { name: /lineup score saved/i })).toBeVisible()
   await expect(page.getByRole('button', { name: /save score/i })).toHaveCount(0)
@@ -722,22 +724,31 @@ test('does not summon the keyboard by focusing the guess input on mobile', async
   await expect(input).not.toBeFocused()
 })
 
-test('suggests in-scope players after three contiguous matching characters', async ({ page }) => {
+test('selects a matching player on the first Enter and submits on the second', async ({ page }) => {
   await startGame(page)
   const input = page.getByLabel(/player name/i)
 
   await input.fill('Be')
   await expect(page.getByRole('listbox', { name: 'Player suggestions' })).toHaveCount(0)
+  await input.press('Enter')
+  await expect(input).toHaveValue('Be')
+  await expect(page.getByTestId('available-score')).toHaveText('100')
 
   await input.fill('Bec')
   const suggestions = page.getByRole('listbox', { name: 'Player suggestions' })
   await expect(suggestions).toBeVisible()
-  await expect(suggestions.getByRole('option', { name: /David Beckham/ })).toBeVisible()
+  await expect(suggestions.getByRole('option').first()).toHaveText(/David Beckham/)
 
-  await input.press('ArrowDown')
-  await input.press('Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
   await expect(input).toHaveValue('David Beckham')
   await expect(suggestions).toHaveCount(0)
+  await expect(page.getByTestId('available-score')).toHaveText('100')
+
+  await input.press('Enter')
+  await expect(page.getByTestId('available-score')).toHaveText('90')
+  await expect(page.locator('.previous-guesses-inline')).toHaveText('David Beckham.')
 })
 
 test('giving up reveals the answer and scores zero', async ({ page }) => {

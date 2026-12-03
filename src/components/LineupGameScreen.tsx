@@ -54,6 +54,7 @@ export function LineupGameScreen({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [activeSuggestion, setActiveSuggestion] = useState(-1)
   const inputRef = useRef<HTMLInputElement>(null)
+  const awaitingSecondEnter = useRef(false)
   const review = game.phase === 'review'
   const daily = game.mode === 'lineup-daily'
   const suggestions = getPlayerSuggestions(guess, search)
@@ -87,6 +88,7 @@ export function LineupGameScreen({
     : match.edition.replace(/^EURO\s+/, '').replace(/^World Cup\s+/, '')
 
   useEffect(() => {
+    awaitingSecondEnter.current = false
     setGuess('')
     setSuggestionsOpen(false)
     setActiveSuggestion(-1)
@@ -94,14 +96,15 @@ export function LineupGameScreen({
   }, [game.round.matchId, review])
 
   function selectSuggestion(player: SearchPlayer) {
+    awaitingSecondEnter.current = false
     setGuess(player.displayName)
     setSuggestionsOpen(false)
     setActiveSuggestion(-1)
     inputRef.current?.focus()
   }
 
-  function submit(event: React.FormEvent) {
-    event.preventDefault()
+  function submitGuess() {
+    awaitingSecondEnter.current = false
     setSuggestionsOpen(false)
     setActiveSuggestion(-1)
     onSubmit(guess)
@@ -114,19 +117,29 @@ export function LineupGameScreen({
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Escape') {
+      awaitingSecondEnter.current = false
       setSuggestionsOpen(false)
       setActiveSuggestion(-1)
     } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && suggestions.length) {
       event.preventDefault()
+      awaitingSecondEnter.current = false
       setSuggestionsOpen(true)
       setActiveSuggestion((current) =>
         event.key === 'ArrowDown'
           ? current >= suggestions.length - 1 ? 0 : current + 1
           : current <= 0 ? suggestions.length - 1 : current - 1,
       )
-    } else if (event.key === 'Enter' && showSuggestions && activeSuggestion >= 0) {
+    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      selectSuggestion(suggestions[activeSuggestion])
+      if (event.repeat) return
+
+      if (awaitingSecondEnter.current) {
+        submitGuess()
+        return
+      }
+
+      if (showSuggestions) selectSuggestion(suggestions[activeSuggestion] ?? suggestions[0])
+      awaitingSecondEnter.current = true
     }
   }
 
@@ -171,14 +184,38 @@ export function LineupGameScreen({
           ) : (
             <>
               <div className="answer-zone__header"><span className="eyebrow">{t('Guess now, next clue or give up')}</span></div>
-              <form onSubmit={submit}>
+              <form onSubmit={(event) => event.preventDefault()}>
                 <label htmlFor="lineup-player-guess">{t('Player name')}</label>
                 <div className="guess-row">
                   <div className="player-autocomplete">
-                    <input id="lineup-player-guess" ref={inputRef} value={guess} onChange={(event) => { setGuess(event.target.value); setSuggestionsOpen(true); setActiveSuggestion(-1) }} onFocus={() => setSuggestionsOpen(true)} onBlur={() => setSuggestionsOpen(false)} onKeyDown={onKeyDown} placeholder={t('Player name')} autoComplete="off" spellCheck="false" role="combobox" aria-autocomplete="list" aria-expanded={showSuggestions} aria-controls="lineup-player-suggestions" aria-activedescendant={showSuggestions && activeSuggestion >= 0 ? `lineup-player-suggestion-${suggestions[activeSuggestion].id}` : undefined} />
+                    <input
+                      id="lineup-player-guess"
+                      ref={inputRef}
+                      value={guess}
+                      onChange={(event) => {
+                        awaitingSecondEnter.current = false
+                        setGuess(event.target.value)
+                        setSuggestionsOpen(true)
+                        setActiveSuggestion(-1)
+                      }}
+                      onFocus={() => setSuggestionsOpen(true)}
+                      onBlur={() => {
+                        awaitingSecondEnter.current = false
+                        setSuggestionsOpen(false)
+                      }}
+                      onKeyDown={onKeyDown}
+                      placeholder={t('Player name')}
+                      autoComplete="off"
+                      spellCheck="false"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={showSuggestions}
+                      aria-controls="lineup-player-suggestions"
+                      aria-activedescendant={showSuggestions && activeSuggestion >= 0 ? `lineup-player-suggestion-${suggestions[activeSuggestion].id}` : undefined}
+                    />
                     {showSuggestions && <ul className="player-suggestions" id="lineup-player-suggestions" role="listbox" aria-label={t('Lineup player suggestions')}>{suggestions.map((player, index) => <li className={index === activeSuggestion ? 'player-suggestion is-active' : 'player-suggestion'} id={`lineup-player-suggestion-${player.id}`} key={player.id} role="option" aria-selected={index === activeSuggestion} onMouseDown={(event) => event.preventDefault()} onClick={() => selectSuggestion(player)}><small aria-hidden="true">{String(index + 1).padStart(2, '0')}</small><span>{player.displayName}</span></li>)}</ul>}
                   </div>
-                  <button className="primary-button" type="submit">{t('Submit')}</button>
+                  <button className="primary-button" type="button" onClick={submitGuess}>{t('Submit')}</button>
                 </div>
               </form>
               {game.round.statusMessage && <p className="guess-feedback" role="status">{feedback(game.round.statusMessage)}</p>}
